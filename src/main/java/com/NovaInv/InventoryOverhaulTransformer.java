@@ -53,6 +53,9 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
 
     private static final String TARGET_GUI_CONTAINER_CREATIVE_SLOT = "net/minecraft/client/gui/inventory/GuiContainerCreative$CreativeSlot";
 
+    private static final String MINECRAFT = "net.minecraft.client.Minecraft";
+
+    private static final String GUI_SCREEN = "net.minecraft.client.gui.GuiScreen";
 
     private static boolean archaicFixDetected;
     private static boolean archaicFixMessagePrinted;
@@ -77,13 +80,22 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
             }
 
             if (INVENTORY_PLAYER.equals(transformedName)) {
-                System.out.println("[NovaInventory] Patching InventoryPlayer " + "mainInventory size");
+                System.out.println("[NovaInventory] InventoryPlayer incoming bytecode: hash=" + java.util.Arrays.hashCode(basicClass) + ", length=" + basicClass.length);
 
                 return patchInventoryPlayer(basicClass);
             }
 
             if (CONTAINER_PLAYER.equals(transformedName)) {
-                System.out.println("[NovaInventory] Replacing ContainerPlayer");
+                System.out.println("[NovaInventory] ContainerPlayer incoming bytecode: hash=" + java.util.Arrays.hashCode(basicClass) + ", length=" + basicClass.length);
+
+                ClassNode debugNode = new ClassNode();
+                new ClassReader(basicClass).accept(debugNode, 0);
+
+                System.out.println("[NovaInventory] ContainerPlayer before replacement: " + "name=" + debugNode.name + ", fields=" + debugNode.fields.size() + ", methods=" + debugNode.methods.size());
+
+                for (MethodNode method : debugNode.methods) {
+                    System.out.println("[NovaInventory] ContainerPlayer method: " + method.name + method.desc);
+                }
 
                 return replaceClass(REPLACEMENT_CONTAINER_PLAYER, TARGET_CONTAINER_PLAYER);
             }
@@ -131,6 +143,18 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
                 System.out.println("[NovaInventory] Replacing " + "GuiContainerCreative$CreativeSlot");
 
                 return replaceClass(REPLACEMENT_GUI_CONTAINER_CREATIVE_SLOT, TARGET_GUI_CONTAINER_CREATIVE_SLOT);
+            }
+
+            if (MINECRAFT.equals(transformedName)) {
+                System.out.println("[NovaInventory] Patching creative Pick Block hotbar target");
+
+                return patchMinecraftPickBlock(basicClass);
+            }
+
+            if (GUI_SCREEN.equals(transformedName)) {
+                System.out.println("[NovaInventory] Patching GuiScreen mouse input");
+
+                return patchGuiScreenMouseInput(basicClass);
             }
         }
         catch (Throwable throwable) {
@@ -448,7 +472,7 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
         int patchedCount = 0;
 
         for (MethodNode method : classNode.methods) {
-            if (!isContainerAddSlotCandidate(method)) {
+            if (!isContainerAddSlotCandidate(classNode.name, method)) {
                 continue;
             }
 
@@ -456,20 +480,28 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
 
             while (iterator.hasNext()) {
                 AbstractInsnNode instruction = iterator.next();
-
                 if (instruction.getOpcode() != Opcodes.ARETURN) {
                     continue;
                 }
+
+                Type[] arguments = Type.getArgumentTypes(method.desc);
+                if (arguments.length != 1 || arguments[0].getSort() != Type.OBJECT) {
+                    continue;
+                }
+
+                String hookDescriptor = "(L" + classNode.name + ";" + arguments[0].getDescriptor() + ")V";
 
                 InsnList injection = new InsnList();
                 injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
                 injection.add(new VarInsnNode(Opcodes.ALOAD, 1));
 
-                injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/InventoryContainerHooks", "onSlotAdded", "(Lnet/minecraft/inventory/Container;" + "Lnet/minecraft/inventory/Slot;)V"));
+                injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/InventoryContainerHooks", "onSlotAdded", hookDescriptor));
 
                 method.instructions.insertBefore(instruction, injection);
 
                 ++patchedCount;
+
+                System.out.println("[NovaInventory] Injected Container slot hook: " + hookDescriptor);
             }
         }
 
@@ -485,53 +517,29 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
         return writer.toByteArray();
     }
 
-    private boolean isContainerAddSlotCandidate(MethodNode method) {
-        if (!isOneObjectArgSameObjectReturn(method.desc)) {
-            return false;
-        }
-
+    private boolean isContainerAddSlotCandidate(String owner, MethodNode method) {
         if ((method.access & Opcodes.ACC_STATIC) != 0) {
             return false;
         }
 
-        int listAddCalls = 0;
-        boolean hasAreturn = false;
-
-        ListIterator<AbstractInsnNode> iterator = method.instructions.iterator();
-
-        while (iterator.hasNext()) {
-            AbstractInsnNode instruction = iterator.next();
-
-            if (instruction instanceof MethodInsnNode) {
-                MethodInsnNode methodInstruction = (MethodInsnNode)instruction;
-
-                if ("java/util/List".equals(methodInstruction.owner) && "add".equals(methodInstruction.name) && "(Ljava/lang/Object;)Z".equals(methodInstruction.desc)) {
-                    ++listAddCalls;
-                }
-            }
-
-            if (instruction.getOpcode() == Opcodes.ARETURN) {
-                hasAreturn = true;
-            }
-        }
-
-        return listAddCalls >= 2 && hasAreturn;
-    }
-
-    private boolean isOneObjectArgSameObjectReturn(String descriptor) {
-        if (descriptor == null) {
-            return false;
-        }
+        String mappedName;
 
         try {
-            Type[] arguments = Type.getArgumentTypes(descriptor);
-            Type returnType = Type.getReturnType(descriptor);
-
-            return arguments.length == 1 && arguments[0].getSort() == Type.OBJECT && returnType.getSort() == Type.OBJECT && arguments[0].getInternalName().equals(returnType.getInternalName());
+            mappedName = FMLDeobfuscatingRemapper.INSTANCE.mapMethodName(owner, method.name, method.desc);
         }
         catch (Throwable ignored) {
+            mappedName = method.name;
+        }
+
+        boolean correctName = "addSlotToContainer".equals(method.name) || "func_75146_a".equals(method.name) || "addSlotToContainer".equals(mappedName) || "func_75146_a".equals(mappedName);
+        if (!correctName) {
             return false;
         }
+
+        Type[] arguments = Type.getArgumentTypes(method.desc);
+        Type returnType = Type.getReturnType(method.desc);
+
+        return arguments.length == 1 && arguments[0].getSort() == Type.OBJECT && returnType.getSort() == Type.OBJECT && arguments[0].equals(returnType);
     }
 
     private byte[] patchGuiContainer(byte[] basicClass) {
@@ -539,117 +547,94 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
         ClassReader reader = new ClassReader(basicClass);
         reader.accept(classNode, 0);
 
-        String owner = classNode.name;
+        String guiTypeDescriptor = "L" + classNode.name + ";";
+        String singleGuiArgumentDescriptor = "(" + guiTypeDescriptor + ")V";
+        String mouseClickedHookDescriptor = "(" + guiTypeDescriptor + "III)Z";
 
         int patchedCount = 0;
         boolean patchedDrawScreen = false;
         boolean patchedMouseClicked = false;
-        boolean patchedMouseInput = false;
 
         for (MethodNode method : classNode.methods) {
-            if (isGuiContainerDrawScreen(owner, method)) {
-                InsnList startInjection = new InsnList();
+            if (isGuiContainerDrawScreen(classNode.name, method)) {
+                System.out.println("[NovaInventory] Found GuiContainer.drawScreen: " + method.name + method.desc);
 
-                startInjection.add(new VarInsnNode(Opcodes.ALOAD, 0));
-
-                startInjection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "updateSlots", "(Lnet/minecraft/client/gui/inventory/" + "GuiContainer;)V"));
+                InsnList updateInjection = new InsnList();
+                updateInjection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                updateInjection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "updateSlots", singleGuiArgumentDescriptor));
 
                 AbstractInsnNode first = getFirstRealInstruction(method);
 
                 if (first != null) {
-                    method.instructions.insertBefore(first, startInjection);
+                    method.instructions.insertBefore(first, updateInjection);
                 } else {
-                    method.instructions.insert(startInjection);
+                    method.instructions.insert(updateInjection);
                 }
 
                 ++patchedCount;
+                patchedDrawScreen = true;
+
+                boolean scrollbarInjected = false;
 
                 ListIterator<AbstractInsnNode> iterator = method.instructions.iterator();
-
                 while (iterator.hasNext()) {
                     AbstractInsnNode instruction = iterator.next();
-
                     if (!isGL11PopMatrixCall(instruction)) {
                         continue;
                     }
 
-                    InsnList drawInjection = new InsnList();
-                    drawInjection.add(new VarInsnNode(Opcodes.ALOAD, 0));
-
-                    drawInjection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "drawScrollbar", "(Lnet/minecraft/client/gui/inventory/" + "GuiContainer;)V"));
-
-                    method.instructions.insert(instruction, drawInjection);
+                    InsnList scrollbarInjection = new InsnList();
+                    scrollbarInjection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                    scrollbarInjection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "drawScrollbar", singleGuiArgumentDescriptor));
+                    method.instructions.insert(instruction, scrollbarInjection);
 
                     ++patchedCount;
+                    scrollbarInjected = true;
                     break;
                 }
 
-                patchedDrawScreen = true;
+                if (!scrollbarInjected) {
+                    System.err.println("[NovaInventory] WARNING: Could not find " + "GL11.glPopMatrix in GuiContainer.drawScreen");
+                }
             }
-            else if (isGuiContainerMouseClicked(owner, method)) {
+
+            else if (isGuiContainerMouseClicked(classNode.name, method)) {
+                System.out.println("[NovaInventory] Found GuiContainer.mouseClicked: " + method.name + method.desc);
+
                 LabelNode continueLabel = new LabelNode();
-                InsnList injection = new InsnList();
 
-                injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
-                injection.add(new VarInsnNode(Opcodes.ILOAD, 1));
-                injection.add(new VarInsnNode(Opcodes.ILOAD, 2));
-                injection.add(new VarInsnNode(Opcodes.ILOAD, 3));
-
-                injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "mouseClicked", "(Lnet/minecraft/client/gui/inventory/" + "GuiContainer;III)Z"));
-
-                injection.add(new JumpInsnNode(Opcodes.IFEQ, continueLabel));
-
-                injection.add(new InsnNode(Opcodes.RETURN));
-
-                injection.add(continueLabel);
+                InsnList clickInjection = new InsnList();
+                clickInjection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                clickInjection.add(new VarInsnNode(Opcodes.ILOAD, 1));
+                clickInjection.add(new VarInsnNode(Opcodes.ILOAD, 2));
+                clickInjection.add(new VarInsnNode(Opcodes.ILOAD, 3));
+                clickInjection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "mouseClicked", mouseClickedHookDescriptor));
+                clickInjection.add(new JumpInsnNode(Opcodes.IFEQ, continueLabel));
+                clickInjection.add(new InsnNode(Opcodes.RETURN));
+                clickInjection.add(continueLabel);
 
                 AbstractInsnNode first = getFirstRealInstruction(method);
 
                 if (first != null) {
-                    method.instructions.insertBefore(first, injection);
+                    method.instructions.insertBefore(first, clickInjection);
                 } else {
-                    method.instructions.insert(injection);
+                    method.instructions.insert(clickInjection);
                 }
 
                 ++patchedCount;
                 patchedMouseClicked = true;
             }
-            else if (isGuiContainerHandleMouseInput(owner, method)) {
-                ListIterator<AbstractInsnNode> iterator = method.instructions.iterator();
-
-                while (iterator.hasNext()) {
-                    AbstractInsnNode instruction = iterator.next();
-
-                    if (instruction.getOpcode() != Opcodes.RETURN) {
-                        continue;
-                    }
-
-                    InsnList injection = new InsnList();
-
-                    injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
-
-                    injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/GuiContainerInventoryPager", "handleMouseInput", "(Lnet/minecraft/client/gui/inventory/" + "GuiContainer;)V"));
-
-                    method.instructions.insertBefore(instruction, injection);
-
-                    ++patchedCount;
-                }
-
-                patchedMouseInput = true;
-            }
         }
 
         if (!patchedDrawScreen) {
-            System.err.println("[NovaInventory] WARNING: GuiContainer.drawScreen " + "was not patched");
+            System.err.println("[NovaInventory] WARNING: " + "GuiContainer.drawScreen was not patched");
         }
 
         if (!patchedMouseClicked) {
-            System.err.println("[NovaInventory] WARNING: GuiContainer.mouseClicked " + "was not patched");
+            System.err.println("[NovaInventory] WARNING: " + "GuiContainer.mouseClicked was not patched");
         }
 
-        if (!patchedMouseInput) {
-            System.err.println("[NovaInventory] WARNING: GuiContainer.handleMouseInput " + "was not patched");
-        }
+        System.out.println("[NovaInventory] GuiContainer patch result: draw=" + patchedDrawScreen + ", click=" + patchedMouseClicked + ", injections=" + patchedCount);
 
         ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
 
@@ -665,10 +650,6 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
         return methodNameMatches(owner, method, "mouseClicked", "func_73864_a") && "(III)V".equals(method.desc);
     }
 
-    private boolean isGuiContainerHandleMouseInput(String owner, MethodNode method) {
-        return methodNameMatches(owner, method, "handleMouseInput", "func_146274_d") && "()V".equals(method.desc);
-    }
-
     private boolean isGL11PopMatrixCall(AbstractInsnNode instruction) {
         if (!(instruction instanceof MethodInsnNode)) {
             return false;
@@ -681,9 +662,9 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
 
     private AbstractInsnNode getFirstRealInstruction(MethodNode method) {
         AbstractInsnNode instruction = method.instructions.getFirst();
+
         while (instruction != null) {
             int type = instruction.getType();
-
             if (type != AbstractInsnNode.LABEL && type != AbstractInsnNode.LINE && type != AbstractInsnNode.FRAME) {
                 return instruction;
             }
@@ -716,5 +697,185 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
         String mappedWithDeobfuscatedOwner = mapMethodName("net/minecraft/client/gui/inventory/GuiContainer", method);
 
         return mappedWithDeobfuscatedOwner.equals(mcpName) || mappedWithDeobfuscatedOwner.equals(srgName);
+    }
+
+    //ArchaicFix compact broke the pick block functionality in creative mode...
+    private byte[] patchMinecraftPickBlock(byte[] basicClass) {
+        ClassNode classNode = new ClassNode();
+        ClassReader reader = new ClassReader(basicClass);
+        reader.accept(classNode, 0);
+
+        int patchedCount = 0;
+
+        for (MethodNode method : classNode.methods) {
+            boolean possiblePickBlockMethod = "middleClickMouse".equals(method.name) || "func_147112_ai".equals(method.name) || methodContainsPickBlockSlotCalculation(method);
+            if (!possiblePickBlockMethod) {
+                continue;
+            }
+
+            AbstractInsnNode instruction = method.instructions.getFirst();
+            while (instruction != null) {
+                AbstractInsnNode nextInstruction = instruction.getNext();
+                if (instruction instanceof IntInsnNode) {
+                    IntInsnNode intInstruction = (IntInsnNode)instruction;
+
+                    //Finds inventoryContainer.size() - 9 and replaces the 9 with 36
+                    if (intInstruction.operand == 9) {
+                        AbstractInsnNode previous = getPreviousRealInstruction(instruction);
+                        AbstractInsnNode next = getNextRealInstruction(instruction);
+
+                        if (previous instanceof MethodInsnNode && next != null && next.getOpcode() == Opcodes.ISUB) {
+
+                            MethodInsnNode sizeCall = (MethodInsnNode)previous;
+                            if (isListSizeCall(sizeCall)) {
+                                method.instructions.insertBefore(instruction, new InsnNode(Opcodes.POP));
+                                intInstruction.operand = 36;
+                                method.instructions.remove(next);
+                                ++patchedCount;
+
+                                System.out.println("[NovaInventory] Changed Pick Block " + "hotbar base from size-9 to 36 in " + method.name + method.desc);
+
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                instruction = nextInstruction;
+            }
+        }
+
+        if (patchedCount == 0) {
+            System.err.println("[NovaInventory] WARNING: Could not patch creative " + "Pick Block hotbar calculation");
+        } else {
+            System.out.println("[NovaInventory] Patched creative Pick Block calculation(s): " + patchedCount);
+        }
+
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        classNode.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private boolean methodContainsPickBlockSlotCalculation(MethodNode method) {
+        if (!"()V".equals(method.desc)) {
+            return false;
+        }
+
+        for (AbstractInsnNode instruction = method.instructions.getFirst(); instruction != null; instruction = instruction.getNext()) {
+            if (!(instruction instanceof IntInsnNode)) {
+                continue;
+            }
+
+            IntInsnNode intInstruction = (IntInsnNode)instruction;
+
+            if (intInstruction.operand != 9) {
+                continue;
+            }
+
+            AbstractInsnNode previous = getPreviousRealInstruction(instruction);
+            AbstractInsnNode next = getNextRealInstruction(instruction);
+
+            if (previous instanceof MethodInsnNode && next != null && next.getOpcode() == Opcodes.ISUB && isListSizeCall((MethodInsnNode)previous)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private boolean isListSizeCall(MethodInsnNode method) {
+        return "java/util/List".equals(method.owner) && "size".equals(method.name) && "()I".equals(method.desc);
+    }
+
+    private AbstractInsnNode getPreviousRealInstruction(AbstractInsnNode instruction) {
+        AbstractInsnNode current = instruction.getPrevious();
+        while (current != null) {
+            int type = current.getType();
+
+            if (type != AbstractInsnNode.LABEL && type != AbstractInsnNode.LINE && type != AbstractInsnNode.FRAME) {
+                return current;
+            }
+
+            current = current.getPrevious();
+        }
+
+        return null;
+    }
+
+    private AbstractInsnNode getNextRealInstruction(AbstractInsnNode instruction) {
+        AbstractInsnNode current = instruction.getNext();
+        while (current != null) {
+
+            int type = current.getType();
+            if (type != AbstractInsnNode.LABEL && type != AbstractInsnNode.LINE && type != AbstractInsnNode.FRAME) {
+                return current;
+            }
+
+            current = current.getNext();
+        }
+
+        return null;
+    }
+
+    private byte[] patchGuiScreenMouseInput(byte[] basicClass) {
+        ClassNode classNode = new ClassNode();
+        ClassReader reader = new ClassReader(basicClass);
+        reader.accept(classNode, 0);
+
+        boolean patched = false;
+
+        for (MethodNode method : classNode.methods) {
+            if (!isGuiScreenHandleMouseInput(classNode.name, method)) {
+                continue;
+            }
+
+            //System.out.println("[NovaInventory] Found GuiScreen.handleMouseInput: " + method.name + method.desc);
+
+            InsnList injection = new InsnList();
+            injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/NovaGuiMouseHook", "handleMouseInput", "(Ljava/lang/Object;)V"));
+
+            AbstractInsnNode first = getFirstRealInstruction(method);
+
+            if (first != null) {
+                method.instructions.insertBefore(first, injection);
+            } else {
+                method.instructions.insert(injection);
+            }
+
+            patched = true;
+            break;
+        }
+
+        if (!patched) {
+            System.err.println("[NovaInventory] WARNING: " + "GuiScreen.handleMouseInput was not patched");
+        } else {
+            System.out.println("[NovaInventory] Patched GuiScreen.handleMouseInput");
+        }
+
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        classNode.accept(writer);
+
+        return writer.toByteArray();
+    }
+
+    private boolean isGuiScreenHandleMouseInput(String owner, MethodNode method) {
+        if (!"()V".equals(method.desc)) {
+            return false;
+        }
+
+        if ("handleMouseInput".equals(method.name) || "func_146274_d".equals(method.name)) {
+            return true;
+        }
+
+        String mappedName;
+        try {
+            mappedName = FMLDeobfuscatingRemapper.INSTANCE.mapMethodName(owner, method.name, method.desc);
+        }
+        catch (Throwable ignored) {
+            mappedName = method.name;
+        }
+
+        return "handleMouseInput".equals(mappedName) || "func_146274_d".equals(mappedName);
     }
 }

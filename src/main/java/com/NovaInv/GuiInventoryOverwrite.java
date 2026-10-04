@@ -32,9 +32,9 @@ public class GuiInventoryOverwrite extends InventoryEffectRenderer {
 
     //Define Container slot IDs.
     //.........................
-     //9-35   page 0
-     //36-44  hotbar
-     //45-71  page 1
+    //9-35   page 0
+    //36-44  hotbar
+    //45-71  page 1
 
     private static final int PAGE_0_CONTAINER_START = 9;
     private static final int PAGE_1_CONTAINER_START = 45;
@@ -213,23 +213,32 @@ public class GuiInventoryOverwrite extends InventoryEffectRenderer {
         super.mouseMovedOrUp(mouseX, mouseY, state);
     }
 
+    @Override
     public void handleMouseInput() {
         super.handleMouseInput();
 
         int wheel = Mouse.getEventDWheel();
-        if (wheel != 0) {
-            int mouseX = Mouse.getEventX() * this.width / this.mc.displayWidth;
-            int mouseY = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
+        if (wheel == 0) {
+            return;
+        }
 
-            if (this.isMouseInsideInventory(mouseX, mouseY)) {
-                if (wheel < 0) {
-                    this.setInventoryPage(this.inventoryPage + 1);
-                } else {
-                    this.setInventoryPage(this.inventoryPage - 1);
-                }
+        int mouseX = Mouse.getEventX() * this.width / this.mc.displayWidth;
+        int mouseY = this.height - Mouse.getEventY() * this.height / this.mc.displayHeight - 1;
 
-                this.updateScrolledInventorySlots();
-            }
+        if (!this.isMouseInsideInventory(mouseX, mouseY)) {
+            return;
+        }
+
+        int oldPage = this.inventoryPage;
+
+        if (wheel < 0) {
+            this.setInventoryPage(1);
+        } else {
+            this.setInventoryPage(0);
+        }
+
+        if (oldPage != this.inventoryPage) {
+            this.updateScrolledInventorySlots();
         }
     }
 
@@ -289,6 +298,28 @@ public class GuiInventoryOverwrite extends InventoryEffectRenderer {
 
         //Sync the page last opening so shift clicking is possible
         NovaInventory.NETWORK.sendToServer(new PacketInventoryPage(page));
+    }
+
+    public boolean handleNovaPageWheel(int wheel) {
+        if (wheel == 0) {
+            return false;
+        }
+
+        int oldPage = this.inventoryPage;
+
+        if (wheel < 0) {
+            this.setInventoryPage(this.inventoryPage + 1);
+        } else {
+            this.setInventoryPage(this.inventoryPage - 1);
+        }
+
+        if (this.inventoryPage == oldPage) {
+            return false;
+        }
+
+        this.updateScrolledInventorySlots();
+
+        return true;
     }
 
     public void onGuiClosed() {

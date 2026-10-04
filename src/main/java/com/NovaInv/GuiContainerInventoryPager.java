@@ -13,6 +13,7 @@ import net.minecraft.entity.player.InventoryPlayer;
 import net.minecraft.inventory.Container;
 import net.minecraft.inventory.Slot;
 import org.lwjgl.input.Mouse;
+import net.minecraft.client.gui.inventory.GuiContainerCreative;
 
 public final class GuiContainerInventoryPager {
     //Container slot layout:
@@ -231,27 +232,33 @@ public final class GuiContainerInventoryPager {
             return;
         }
 
-        if (!hasPagedInventory(gui))
-        {
-            return;
-        }
-
         int wheel = Mouse.getEventDWheel();
-
-        if (wheel == 0)
-        {
+        if (wheel == 0) {
             return;
         }
 
-        if (wheel < 0)
-        {
-            setPage(InventoryPageState.getPage() + 1);
-        }
-        else
-        {
-            setPage(InventoryPageState.getPage() - 1);
+        //System.out.println("[NovaInventory] Generic GUI wheel handler: " + gui.getClass().getName());
+
+        int page = InventoryPageState.getPage();
+        if (wheel < 0) {
+            page++;
+        } else {
+            page--;
         }
 
+        if (page < 0) {
+            page = 0;
+        }
+
+        if (page > 1) {
+            page = 1;
+        }
+
+        if (page == InventoryPageState.getPage()) {
+            return;
+        }
+
+        setPage(page);
         updateSlots(gui);
     }
 
@@ -393,7 +400,46 @@ public final class GuiContainerInventoryPager {
 
         String className = gui.getClass().getName();
 
-        return "net.minecraft.client.gui.inventory.GuiInventory".equals(className) || "net.minecraft.client.gui.inventory.GuiContainerCreative".equals(className) || "com.NovaInv.GuiInventoryOverwrite".equals(className) || "com.NovaInv.GuiContainerCreativeOverwrite".equals(className);
+        if ("net.minecraft.client.gui.inventory.GuiContainerCreative".equals(className)) {
+            return true;
+        }
+
+        if ("com.NovaInv.GuiInventoryOverwrite".equals(className) || "com.NovaInv.GuiContainerCreativeOverwrite".equals(className)) {
+            return true;
+        }
+
+        //If Battlegear/Backhand is installed, use vanilla GuiInventory so the GUI is altered correctly from the other mod
+        if ("net.minecraft.client.gui.inventory.GuiInventory".equals(className)) {
+            return !NovaInventoryQuickHotBarANDBackhandCompatibility.isBackhandFamilyPresent();
+        }
+
+        return false;
+    }
+
+    public static boolean handleExternalWheel(GuiContainer gui, int wheel) {
+        if (gui == null || wheel == 0) {
+            return false;
+        }
+
+        if (gui instanceof GuiContainerCreative || gui instanceof GuiInventoryOverwrite) {
+            return false;
+        }
+
+        if (!hasPagedInventory(gui)) {
+            return false;
+        }
+
+        int oldPage = InventoryPageState.getPage();
+
+        int newPage = wheel < 0 ? 1 : 0;
+        if (newPage == oldPage) {
+            return false;
+        }
+
+        setPage(newPage);
+        updateSlots(gui);
+
+        return true;
     }
 
     private static Container getContainer(GuiContainer gui) {

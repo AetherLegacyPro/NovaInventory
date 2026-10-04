@@ -11,7 +11,6 @@ import net.minecraftforge.client.event.GuiOpenEvent;
 
 @SideOnly(Side.CLIENT)
 public final class NovaInventoryGuiHandler {
-
     @SubscribeEvent
     public void onGuiOpen(GuiOpenEvent event) {
         if (event.gui == null) {
@@ -24,9 +23,6 @@ public final class NovaInventoryGuiHandler {
         }
 
         if (event.gui instanceof GuiContainerCreative) {
-            InventoryPageState.setPage(0);
-            NovaInventory.NETWORK.sendToServer(new PacketInventoryPage(0, false));
-
             return;
         }
 
@@ -35,8 +31,11 @@ public final class NovaInventoryGuiHandler {
         }
 
         if (NovaPlayerBridge.isCreativeMode(player)) {
-            NovaInventory.NETWORK.sendToServer(new PacketInventoryPage(0, false));
+            return;
+        }
 
+        if (NovaInventoryQuickHotBarANDBackhandCompatibility.isBackhandFamilyPresent()) {
+            System.out.println("[NovaInventory] Battlegear/Backhand detected; " + "preserving its player inventory GUI.");
             return;
         }
 

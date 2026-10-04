@@ -1,34 +1,32 @@
-[00:25:59] [main/INFO]: Setting user: Player406
-[00:25:59] [Client thread/INFO]: LWJGL Version: 2.9.1
-[00:26:02] [Client thread/INFO]: Reloading ResourceManager: Default, FMLFileResourcePack:Forge Mod Loader, FMLFileResourcePack:Minecraft Forge, FMLFileResourcePack:Nova Inventory
-[00:26:03] [Client thread/INFO]: Created: 16x16 textures/blocks-atlas
-[00:26:03] [Client thread/INFO]: Created: 16x16 textures/items-atlas
-[00:26:03] [Sound Library Loader/INFO]: Sound engine started
-[00:26:03] [Client thread/INFO]: Reloading ResourceManager: Default, FMLFileResourcePack:Forge Mod Loader, FMLFileResourcePack:Minecraft Forge, FMLFileResourcePack:§6NovaInventory§6
-[00:26:03] [Client thread/INFO]: Created: 512x256 textures/blocks-atlas
-[00:26:03] [Client thread/INFO]: Created: 256x256 textures/items-atlas
-[00:26:04] [Sound Library Loader/INFO]: Sound engine started
-[00:26:09] [Server thread/INFO]: Starting integrated minecraft server version 1.7.10
-[00:26:09] [Server thread/INFO]: Generating keypair
-[00:26:10] [Server thread/INFO]: Preparing start region for level 0
-[00:26:10] [Server thread/INFO]: Changing view distance to 12, from 10
-[00:26:10] [Server thread/INFO]: Player406[local:E:537dd053] logged in with entity id 212 at (-115.69999998807907, 65.0, -47.33842517281943)
-[00:26:10] [Server thread/INFO]: Player406 joined the game
-[00:26:12] [Server thread/INFO]: Player406 has just earned the achievement [Taking Inventory]
-[00:26:12] [Client thread/INFO]: [CHAT] Player406 has just earned the achievement [Taking Inventory]
-[00:26:22] [Client thread/INFO]: [CHAT] /gamemode, /give, /gamerule
-[00:26:23] [Server thread/INFO]: [Player406: Set own game mode to Survival Mode]
-[00:26:23] [Client thread/INFO]: [CHAT] Your game mode has been updated
-[00:26:32] [Server thread/INFO]: [Player406: Set own game mode to Creative Mode]
-[00:26:32] [Client thread/INFO]: [CHAT] Your game mode has been updated
-[00:26:32] [Server thread/INFO]: Saving and pausing game...
-[00:26:32] [Server thread/INFO]: Saving chunks for level 'New World'/Overworld
-[00:26:32] [Server thread/INFO]: Saving chunks for level 'New World'/Nether
-[00:26:32] [Server thread/INFO]: Saving chunks for level 'New World'/The End
-[00:26:33] [Server thread/INFO]: Stopping server
-[00:26:33] [Server thread/INFO]: Saving players
-[00:26:33] [Server thread/INFO]: Saving worlds
-[00:26:33] [Server thread/INFO]: Saving chunks for level 'New World'/Overworld
-[00:26:33] [Server thread/INFO]: Saving chunks for level 'New World'/Nether
-[00:26:33] [Server thread/INFO]: Saving chunks for level 'New World'/The End
-[00:26:34] [Client thread/INFO]: Stopping!
+[02:30:33] [main/INFO]: Setting user: Player234
+[02:30:34] [Client thread/INFO]: LWJGL Version: 2.9.1
+[02:30:37] [Client thread/INFO]: Reloading ResourceManager: Default, FMLFileResourcePack:Forge Mod Loader, FMLFileResourcePack:Minecraft Forge, FMLFileResourcePack:Nova Inventory
+[02:30:37] [Sound Library Loader/INFO]: Sound engine started
+[02:30:37] [Client thread/INFO]: Created: 16x16 textures/blocks-atlas
+[02:30:37] [Client thread/INFO]: Created: 16x16 textures/items-atlas
+[02:30:38] [Client thread/INFO]: Reloading ResourceManager: Default, FMLFileResourcePack:Forge Mod Loader, FMLFileResourcePack:Minecraft Forge, FMLFileResourcePack:§6NovaInventory§6
+[02:30:38] [Client thread/INFO]: Created: 512x256 textures/blocks-atlas
+[02:30:38] [Client thread/INFO]: Created: 256x256 textures/items-atlas
+[02:30:39] [Sound Library Loader/INFO]: Sound engine started
+[02:30:43] [Server thread/INFO]: Starting integrated minecraft server version 1.7.10
+[02:30:43] [Server thread/INFO]: Generating keypair
+[02:30:43] [Server thread/INFO]: Preparing start region for level 0
+[02:30:43] [Server thread/INFO]: Changing view distance to 12, from 10
+[02:30:44] [Server thread/INFO]: Player234[local:E:0fc1e5fc] logged in with entity id 137 at (-118.83063819901007, 65.0, -55.61614910559313)
+[02:30:44] [Server thread/INFO]: Player234 joined the game
+[02:30:45] [Server thread/INFO]: Player234 has just earned the achievement [Taking Inventory]
+[02:30:45] [Client thread/INFO]: [CHAT] Player234 has just earned the achievement [Taking Inventory]
+[02:30:54] [Client thread/INFO]: [CHAT] /gamemode, /give, /gamerule
+[02:30:54] [Server thread/INFO]: [Player234: Set own game mode to Creative Mode]
+[02:30:54] [Client thread/INFO]: [CHAT] Your game mode has been updated
+[02:31:09] [Server thread/INFO]: Saving and pausing game...
+[02:31:09] [Server thread/INFO]: Saving chunks for level 'New World'/Overworld
+[02:31:09] [Server thread/INFO]: Saving chunks for level 'New World'/Nether
+[02:31:09] [Server thread/INFO]: Saving chunks for level 'New World'/The End
+[02:31:10] [Server thread/INFO]: Stopping server
+[02:31:10] [Server thread/INFO]: Saving players
+[02:31:10] [Server thread/INFO]: Saving worlds
+[02:31:10] [Server thread/INFO]: Saving chunks for level 'New World'/Overworld
+[02:31:10] [Server thread/INFO]: Saving chunks for level 'New World'/Nether
+[02:31:10] [Server thread/INFO]: Saving chunks for level 'New World'/The End
+[02:31:10] [Client thread/INFO]: Stopping!

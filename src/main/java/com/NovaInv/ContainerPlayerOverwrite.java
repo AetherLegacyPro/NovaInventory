@@ -77,9 +77,11 @@ public class ContainerPlayerOverwrite extends Container {
         }
 
         //Armor Slots: nothing is expanded or altered about them
-        for (i = 0; i < PLAYER_ARMOR_SLOT_COUNT; ++i) {
-            int armorInventoryIndex = PLAYER_MAIN_INVENTORY_SIZE + PLAYER_ARMOR_SLOT_COUNT - 1 - i;
-            NovaContainerBridge.addSlot(this, new InventoryOverhaulArmorSlot(playerInventory, armorInventoryIndex, 8, 8 + i * 18, i, player));
+        //Backhand had assigned the same value for the offhand so I had to do a work-around to fix the boots slot being ajoined with it
+        NovaArmorInventory armorInventory = new NovaArmorInventory(playerInventory);
+        for (int armorType = 0; armorType < PLAYER_ARMOR_SLOT_COUNT; ++armorType) {
+            int armorInventoryIndex = 3 - armorType;
+            NovaContainerBridge.addSlot(this, new InventoryOverhaulArmorSlot(armorInventory, armorInventoryIndex, 8, 8 + armorType * 18, armorType, player));
         }
 
         //Inventory slots for page 1
@@ -214,15 +216,6 @@ public class ContainerPlayerOverwrite extends Container {
     private boolean mergeIntoPreferredMainPage(ItemStack stack, EntityPlayer player) {
         int page = InventoryPageServerState.getPage(player);
 
-        /*
-         * In creative, never silently move an item into the hidden page.
-         *
-         * If page 0 is visible, use page 0 only.
-         * If Nova's page 1 is visibly open, use page 1 only.
-         *
-         * With vanilla/ArchaicFix creative, the page-state packet should set
-         * page to 0, so only page 0 can receive shift-clicked hotbar items.
-         */
         //Stops moving items/blocks into a hidden page
         if (NovaPlayerBridge.isCreativeMode(player)) {
             if (page == 1 && InventoryPageServerState.isCreativeSecondPageEnabled(player)) {
