@@ -21,11 +21,34 @@ public final class InventoryContainerHooks {
     private static final int HIDDEN_X = -10000;
     private static final int HIDDEN_Y = -10000;
 
+    //Tinkers Construct Patch
+    private static boolean isTinkersContainer(Container container) {
+        if (container == null) {
+            return false;
+        }
+
+        Class<?> current = container.getClass();
+        while (current != null) {
+            String className = current.getName();
+            if (className.startsWith("tconstruct.") || className.startsWith("slimeknights.tconstruct.")) {
+                return true;
+            }
+
+            current = current.getSuperclass();
+        }
+
+        return false;
+    }
+
     private InventoryContainerHooks() {
     }
 
     public static void onSlotAdded(Container container, Slot addedSlot) {
         if (container == null || addedSlot == null) {
+            return;
+        }
+
+        if (isTinkersContainer(container)) {
             return;
         }
 

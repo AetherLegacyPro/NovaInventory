@@ -96,7 +96,7 @@ public class GuiContainerCreativeOverwrite extends InventoryEffectRenderer {
     private static final int NOVA_SCROLLBAR_X = 8;
     private static final int NOVA_SCROLLBAR_Y = 108;
     private static final int NOVA_SCROLLBAR_WIDTH = 162;
-    private static final int NOVA_SCROLLBAR_HEIGHT = 3;
+    private static final int NOVA_SCROLLBAR_HEIGHT = 2;
     private static final int NOVA_SCROLLBAR_CLICK_PADDING = 3;
 
     private int novaCreativeInventoryPage = 0;

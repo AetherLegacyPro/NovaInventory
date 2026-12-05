@@ -251,10 +251,9 @@ public class ContainerPlayerOverwrite extends Container {
     }
 
     private boolean mergeIntoPreferredMainPageThenHotbar(ItemStack stack, EntityPlayer player) {
-        boolean changed = this.mergeIntoPreferredMainPage(stack, player);
-
+        boolean changed = NovaContainerBridge.mergeItemStack(this, stack, HOTBAR_START, HOTBAR_END, false);
         if (stack.stackSize > 0) {
-            changed |= NovaContainerBridge.mergeItemStack(this, stack, HOTBAR_START, HOTBAR_END, false);
+            changed |= this.mergeIntoPreferredMainPage(stack, player);
         }
 
         return changed;

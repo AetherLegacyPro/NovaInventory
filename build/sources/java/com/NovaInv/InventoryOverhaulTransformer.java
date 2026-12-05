@@ -57,6 +57,14 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
 
     private static final String GUI_SCREEN = "net.minecraft.client.gui.GuiScreen";
 
+    //Tinkers Classes to Patch
+    private static final String TINKERS_TOOL_STATION_CONTAINER = "tconstruct.tools.inventory.ToolStationContainer";
+    private static final String TINKERS_TOOL_FORGE_CONTAINER = "tconstruct.tools.inventory.ToolForgeContainer";
+    private static final String TINKERS_SMELTERY_CONTAINER = "tconstruct.smeltery.inventory.SmelteryContainer";
+    private static final String TINKERS_PART_BUILDER_CONTAINER = "tconstruct.tools.inventory.PartCrafterContainer";
+    private static final String TINKERS_STENCIL_TABLE_CONTAINER = "tconstruct.tools.inventory.PatternShaperContainer";
+    private static final String TINKERS_PATTERN_CHEST_CONTAINER = "tconstruct.tools.inventory.PatternChestContainer";
+
     private static boolean archaicFixDetected;
     private static boolean archaicFixMessagePrinted;
 
@@ -77,6 +85,26 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
                 System.out.println("[NovaInventory] Leaving creative class untouched: " + transformedName);
 
                 return basicClass;
+            }
+
+            //Extends the slots in the Forge and Tool Station to avoid a crash when opening the inventory
+            if (TINKERS_TOOL_STATION_CONTAINER.equals(name) || TINKERS_TOOL_STATION_CONTAINER.equals(transformedName)
+                    || TINKERS_TOOL_FORGE_CONTAINER.equals(name) || TINKERS_TOOL_FORGE_CONTAINER.equals(transformedName)) {
+                System.out.println("[NovaInventory] Patching Tinkers slot rebuilding: " + transformedName);
+
+                return patchTinkersToolStationContainer(basicClass);
+            }
+
+            if (isTinkersSimpleContainer(name) || isTinkersSimpleContainer(transformedName)) {
+                System.out.println("[NovaInventory] Patching Tinkers container constructor: " + transformedName);
+
+                return patchTinkersSimpleContainer(basicClass);
+            }
+
+            if (TINKERS_SMELTERY_CONTAINER.equals(name) || TINKERS_SMELTERY_CONTAINER.equals(transformedName)) {
+                System.out.println("[NovaInventory] Patching Tinkers Smeltery compatibility");
+
+                return patchTinkersSmelteryContainer(basicClass);
             }
 
             if (INVENTORY_PLAYER.equals(transformedName)) {
@@ -877,5 +905,186 @@ public class InventoryOverhaulTransformer implements IClassTransformer {
         }
 
         return "handleMouseInput".equals(mappedName) || "func_146274_d".equals(mappedName);
+    }
+
+    private byte[] patchTinkersToolStationContainer(byte[] basicClass) {
+        ClassNode classNode = new ClassNode();
+        new ClassReader(basicClass).accept(classNode, 0);
+
+        int initializeHooks = 0;
+        int resetHooks = 0;
+
+        String initializeDescriptor = "(Lnet/minecraft/entity/player/InventoryPlayer;" + "Ltconstruct/tools/logic/ToolStationLogic;)V";
+
+        for (MethodNode method : classNode.methods) {
+            if ((method.access & Opcodes.ACC_STATIC) != 0) {
+                continue;
+            }
+
+            String mappedDescriptor = FMLDeobfuscatingRemapper.INSTANCE.mapMethodDesc(method.desc);
+            boolean initializeMethod = "initializeContainer".equals(method.name) && (initializeDescriptor.equals(method.desc) || initializeDescriptor.equals(mappedDescriptor));
+            boolean resetMethod = "resetSlots".equals(method.name) && "([I[I)V".equals(method.desc);
+            if (!initializeMethod && !resetMethod) {
+                continue;
+            }
+
+            AbstractInsnNode[] instructions = method.instructions.toArray();
+            for (AbstractInsnNode instruction : instructions) {
+                if (instruction.getOpcode() != Opcodes.RETURN) {
+                    continue;
+                }
+
+                InsnList injection = new InsnList();
+                injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/NovaInventoryTinkersConstructCompatibility", "afterSlotsBuilt", "(Ljava/lang/Object;)V"));
+                method.instructions.insertBefore(instruction, injection);
+                if (initializeMethod) {
+                    initializeHooks++;
+                } else {
+                    resetHooks++;
+                }
+            }
+        }
+
+        if (initializeHooks == 0 || resetHooks == 0) {
+            throw new IllegalStateException("[NovaInventory] Tinkers compatibility patch failed for " + classNode.name + ": initialize=" + initializeHooks + ", reset=" + resetHooks);
+        }
+
+        //System.out.println("[NovaInventory] Tinkers hooks installed: class=" + classNode.name + ", initialize=" + initializeHooks + ", reset=" + resetHooks);
+
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        classNode.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private byte[] patchTinkersSimpleContainer(byte[] basicClass) {
+        ClassNode classNode = new ClassNode();
+        new ClassReader(basicClass).accept(classNode, 0);
+        int hookCount = 0;
+
+        for (MethodNode method : classNode.methods) {
+            if (!"<init>".equals(method.name)) {
+                continue;
+            }
+
+            String mappedDescriptor = FMLDeobfuscatingRemapper.INSTANCE.mapMethodDesc(method.desc);
+            Type[] arguments = Type.getArgumentTypes(mappedDescriptor);
+
+            if (arguments.length != 2 || arguments[0].getSort() != Type.OBJECT || !"net/minecraft/entity/player/InventoryPlayer".equals(arguments[0].getInternalName())) {
+                continue;
+            }
+
+            AbstractInsnNode[] instructions = method.instructions.toArray();
+            for (AbstractInsnNode instruction : instructions) {
+                if (instruction.getOpcode() != Opcodes.RETURN) {
+                    continue;
+                }
+
+                InsnList injection = new InsnList();
+                injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/NovaInventoryTinkersConstructCompatibility", "afterSimpleContainerBuilt", "(Ljava/lang/Object;)V"));
+                method.instructions.insertBefore(instruction, injection);
+
+                hookCount++;
+            }
+        }
+
+        if (hookCount == 0) {
+            throw new IllegalStateException("[NovaInventory] Could not patch Tinkers constructor: " + classNode.name);
+        }
+
+        //System.out.println("[NovaInventory] Tinkers constructor hooks installed: " + classNode.name + ", hooks=" + hookCount);
+
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        classNode.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private static boolean isTinkersSimpleContainer(String className) {
+        return TINKERS_PART_BUILDER_CONTAINER.equals(className) || TINKERS_STENCIL_TABLE_CONTAINER.equals(className) || TINKERS_PATTERN_CHEST_CONTAINER.equals(className);
+    }
+
+    private byte[] patchTinkersSmelteryContainer(byte[] basicClass) {
+        ClassNode classNode = new ClassNode();
+        new ClassReader(basicClass).accept(classNode, 0);
+
+        int constructorHooks = 0;
+        int synchronizationPatches = 0;
+        int mergePatches = 0;
+
+        for (MethodNode method : classNode.methods) {
+            String mappedDescriptor = FMLDeobfuscatingRemapper.INSTANCE.mapMethodDesc(method.desc);
+
+            String mappedMethodName = FMLDeobfuscatingRemapper.INSTANCE.mapMethodName(classNode.name, method.name, method.desc);
+
+            if ("<init>".equals(method.name) && ("(Lnet/minecraft/entity/player/InventoryPlayer;" + "Ltconstruct/smeltery/logic/SmelteryLogic;)V").equals(mappedDescriptor)) {
+                AbstractInsnNode[] instructions = method.instructions.toArray();
+                for (AbstractInsnNode instruction : instructions) {
+                    if (instruction.getOpcode() != Opcodes.RETURN) {
+                        continue;
+                    }
+
+                    InsnList injection = new InsnList();
+                    injection.add(new VarInsnNode(Opcodes.ALOAD, 0));
+
+                    injection.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/NovaInventoryTinkersSmelteryCompatibility", "afterConstructor", "(Ljava/lang/Object;)V"));
+                    method.instructions.insertBefore(instruction, injection);
+
+                    constructorHooks++;
+                }
+            }
+
+            else if ("()V".equals(method.desc) && ("detectAndSendChanges".equals(method.name) || "func_75142_b".equals(method.name) || "func_75142_b".equals(mappedMethodName))) {
+                method.instructions.clear();
+                method.tryCatchBlocks.clear();
+                method.localVariables = null;
+
+                LabelNode finish = new LabelNode();
+                InsnList body = new InsnList();
+                body.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                body.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/NovaInventoryTinkersSmelteryCompatibility", "isCapacityUnchanged", "(Ljava/lang/Object;)Z"));
+
+                body.add(new JumpInsnNode(Opcodes.IFEQ, finish));
+                body.add(new VarInsnNode(Opcodes.ALOAD, 0));
+
+                body.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, classNode.superName, method.name, method.desc));
+                body.add(finish);
+
+                body.add(new FrameNode(Opcodes.F_SAME, 0, null, 0, null));
+                body.add(new InsnNode(Opcodes.RETURN));
+
+                method.instructions.add(body);
+                synchronizationPatches++;
+            }
+
+            else if ("(Lnet/minecraft/item/ItemStack;IIZ)Z".equals(mappedDescriptor) && ("mergeItemStack".equals(method.name) || "func_75135_a".equals(method.name) || "func_75135_a".equals(mappedMethodName))) {
+                method.instructions.clear();
+                method.tryCatchBlocks.clear();
+                method.localVariables = null;
+
+                InsnList body = new InsnList();
+
+                body.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                body.add(new VarInsnNode(Opcodes.ALOAD, 1));
+                body.add(new VarInsnNode(Opcodes.ILOAD, 2));
+                body.add(new VarInsnNode(Opcodes.ILOAD, 3));
+                body.add(new VarInsnNode(Opcodes.ILOAD, 4));
+                body.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "com/NovaInv/NovaInventoryTinkersSmelteryCompatibility", "mergeItemStack", "(Ljava/lang/Object;" + "Ljava/lang/Object;IIZ)Z"));
+                body.add(new InsnNode(Opcodes.IRETURN));
+
+                method.instructions.add(body);
+                mergePatches++;
+            }
+        }
+
+        if (constructorHooks == 0 || synchronizationPatches != 1 || mergePatches != 1) {
+            throw new IllegalStateException("[NovaInventory] Smeltery compatibility patch failed: " + "constructor=" + constructorHooks + ", synchronization=" + synchronizationPatches + ", merge=" + mergePatches);
+        }
+
+        //System.out.println("[NovaInventory] Smeltery compatibility installed: " + "constructor=" + constructorHooks + ", synchronization=" + synchronizationPatches + ", merge=" + mergePatches);
+
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        classNode.accept(writer);
+        return writer.toByteArray();
     }
 }

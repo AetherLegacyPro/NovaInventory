@@ -1,6 +1,7 @@
 package com.NovaInv;
 
 import cpw.mods.fml.client.FMLClientHandler;
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -11,6 +12,7 @@ import net.minecraftforge.client.event.GuiOpenEvent;
 
 @SideOnly(Side.CLIENT)
 public final class NovaInventoryGuiHandler {
+
     @SubscribeEvent
     public void onGuiOpen(GuiOpenEvent event) {
         if (event.gui == null) {
@@ -34,8 +36,9 @@ public final class NovaInventoryGuiHandler {
             return;
         }
 
-        if (NovaInventoryQuickHotBarANDBackhandCompatibility.isBackhandFamilyPresent()) {
-            System.out.println("[NovaInventory] Battlegear/Backhand detected; " + "preserving its player inventory GUI.");
+        boolean preserveOriginalGui = NovaInventoryQuickHotBarANDBackhandCompatibility.isBackhandFamilyPresent() || Loader.isModLoaded("aether_legacy");
+        if (preserveOriginalGui) {
+            System.out.println("[NovaInventory] Preserving original inventory GUI " + "for accessory/dual-wield compatibility.");
             return;
         }
 

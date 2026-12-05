@@ -29,6 +29,8 @@ public final class NovaContainerBridge {
 
     private static final Field WORLD_FIELD = findField(Entity.class, "worldObj", "field_70170_p");
 
+    private static final Field INVENTORY_PLAYER_OWNER_FIELD = findField(InventoryPlayer.class, "player", "field_70458_d");
+
     private static Method craftingManagerGetter;
     private static Method recipeLookupMethod;
     private static Method setInventorySlotMethod;
@@ -127,11 +129,10 @@ public final class NovaContainerBridge {
                 if (slot != null) {
                     ItemStack existing = slot.getStack();
 
-                    if (canStacksMerge(stack, existing)) {
-                        int maximumSize = Math.min(stack.getMaxStackSize(), slot.getSlotStackLimit());
+                    if (existing != stack && slot.isItemValid(stack) && canStacksMerge(stack, existing)) {
+                        int maximumSize = Math.min(getAllowedStackSize(slot, stack), existing.getMaxStackSize());
 
                         int availableSpace = maximumSize - existing.stackSize;
-
                         if (availableSpace > 0) {
                             int amountToMove = Math.min(availableSpace, stack.stackSize);
 
@@ -155,7 +156,7 @@ public final class NovaContainerBridge {
                 Slot slot = getSlotFromList(slots, index);
 
                 if (slot != null && !slot.getHasStack() && slot.isItemValid(stack)) {
-                    int amountToMove = Math.min(stack.stackSize, Math.min(stack.getMaxStackSize(), slot.getSlotStackLimit()));
+                    int amountToMove = Math.min(stack.stackSize, getAllowedStackSize(slot, stack));
 
                     if (amountToMove > 0) {
                         ItemStack placed = stack.copy();
@@ -438,8 +439,16 @@ public final class NovaContainerBridge {
         return result.toString();
     }
 
-    public static boolean mergePlayerInventoryHotbarFirst(Container container, ItemStack stack, int startIndex, int endIndex, boolean allowSecondPage) {
-        if (container == null || stack == null) {
+    public static boolean mergePlayerInventoryHotbarFirst(
+            Container container,
+            ItemStack stack,
+            int startIndex,
+            int endIndex,
+            boolean allowSecondPage
+    )
+    {
+        if (container == null || stack == null || stack.stackSize <= 0)
+        {
             return false;
         }
 
@@ -448,77 +457,256 @@ public final class NovaContainerBridge {
         int safeStart = Math.max(0, startIndex);
         int safeEnd = Math.min(endIndex, containerSlots.size());
 
-        if (safeStart >= safeEnd) {
+        if (safeStart >= safeEnd)
+        {
             return false;
         }
 
-        List<Slot> orderedSlots = new ArrayList<Slot>();
+        InventoryPlayer inventory = null;
 
-        addPlayerSlotsByInventoryIndex(containerSlots, orderedSlots, safeStart, safeEnd, 0, 9);
-        addPlayerSlotsByInventoryIndex(containerSlots, orderedSlots, safeStart, safeEnd, 9,36);
+        /*
+         * Identify the destination player's inventory.
+         */
+        for (int index = safeStart; index < safeEnd; ++index)
+        {
+            Slot slot = getSlotFromList(containerSlots, index);
 
-        if (allowSecondPage) {
-            addPlayerSlotsByInventoryIndex(containerSlots, orderedSlots, safeStart, safeEnd, 36, 63);
+            if (slot != null && slot.inventory instanceof InventoryPlayer)
+            {
+                inventory = (InventoryPlayer)slot.inventory;
+                break;
+            }
         }
 
-        if (orderedSlots.isEmpty()) {
+        if (inventory == null)
+        {
             return false;
         }
 
-        return mergeIntoOrderedSlots(stack, orderedSlots);
+        EntityPlayer player;
+
+        try
+        {
+            player = (EntityPlayer)INVENTORY_PLAYER_OWNER_FIELD.get(inventory);
+        }
+        catch (IllegalAccessException exception)
+        {
+            throw new RuntimeException(
+                    "[NovaInventory] Could not read InventoryPlayer owner",
+                    exception
+            );
+        }
+
+        int selectedPage = InventoryPageServerState.getPage(player);
+
+        boolean creative =
+                player != null && NovaPlayerBridge.isCreativeMode(player);
+
+        boolean customCreativePages =
+                player != null
+                        && InventoryPageServerState
+                        .isCreativeSecondPageEnabled(player);
+
+        /*
+         * Untouched vanilla/ArchaicFix creative exposes page 0 only.
+         */
+        if (!allowSecondPage || (creative && !customCreativePages))
+        {
+            selectedPage = 0;
+        }
+
+        List<Slot> hotbarSlots = new ArrayList<Slot>();
+        List<Slot> preferredPageSlots = new ArrayList<Slot>();
+        List<Slot> otherPageSlots = new ArrayList<Slot>();
+
+        /*
+         * These are InventoryPlayer backing indices, NOT container slot IDs.
+         */
+        addPlayerSlotsByInventoryIndex(
+                containerSlots,
+                hotbarSlots,
+                inventory,
+                safeStart,
+                safeEnd,
+                0,
+                9
+        );
+
+        int preferredStart = selectedPage == 1 ? 36 : 9;
+        int preferredEnd = preferredStart + 27;
+
+        addPlayerSlotsByInventoryIndex(
+                containerSlots,
+                preferredPageSlots,
+                inventory,
+                safeStart,
+                safeEnd,
+                preferredStart,
+                preferredEnd
+        );
+
+        /*
+         * In creative, do not silently transfer into a hidden page.
+         * In survival, the other page is a fallback.
+         */
+        boolean allowOtherPage = allowSecondPage && !creative;
+
+        if (allowOtherPage)
+        {
+            int otherStart = selectedPage == 1 ? 9 : 36;
+
+            addPlayerSlotsByInventoryIndex(
+                    containerSlots,
+                    otherPageSlots,
+                    inventory,
+                    safeStart,
+                    safeEnd,
+                    otherStart,
+                    otherStart + 27
+            );
+        }
+
+        /*
+         * Hotbar first, including its empty slots.
+         */
+        boolean changed = mergeIntoOrderedSlots(stack, hotbarSlots);
+
+        /*
+         * Visible inventory page second.
+         */
+        if (stack.stackSize > 0)
+        {
+            changed |= mergeIntoOrderedSlots(
+                    stack,
+                    preferredPageSlots
+            );
+        }
+
+        /*
+         * Other inventory page last.
+         */
+        if (stack.stackSize > 0 && allowOtherPage)
+        {
+            changed |= mergeIntoOrderedSlots(
+                    stack,
+                    otherPageSlots
+            );
+        }
+
+        return changed;
     }
 
-    public static int tryMergePlayerInventoryRange(Container container, ItemStack stack, int startIndex, int endIndex, boolean reverseDirection) {
-        if (container == null || stack == null) {
+    /**
+     * Return values:
+     *
+     * -1: Not a pure player-storage destination range; run original behavior.
+     *  0: Handled, but nothing moved.
+     *  1: Handled and items moved.
+     */
+    public static int tryMergePlayerInventoryRange(
+            Container container,
+            ItemStack stack,
+            int startIndex,
+            int endIndex,
+            boolean reverseDirection
+    )
+    {
+        if (container == null || stack == null)
+        {
             return -1;
         }
 
         List slots = getInventorySlots(container);
 
-        int safeStart = Math.max(0, startIndex);
-        int safeEnd = Math.min(endIndex, slots.size());
-
-        if (safeStart >= safeEnd) {
+        /*
+         * Do not silently reinterpret an invalid destination range.
+         */
+        if (startIndex < 0
+                || endIndex > slots.size()
+                || startIndex >= endIndex)
+        {
             return -1;
         }
 
-        boolean foundPlayerSlot = false;
+        InventoryPlayer inventory = null;
 
-        for (int index = safeStart; index < safeEnd; ++index) {
-            Object object = slots.get(index);
+        for (int index = startIndex; index < endIndex; ++index)
+        {
+            Slot slot = getSlotFromList(slots, index);
 
-            if (!(object instanceof Slot)) {
+            if (slot == null || !(slot.inventory instanceof InventoryPlayer))
+            {
                 return -1;
             }
 
-            Slot slot = (Slot)object;
-            if (!(slot.inventory instanceof InventoryPlayer)) {
+            InventoryPlayer slotInventory =
+                    (InventoryPlayer)slot.inventory;
+
+            int backingIndex = slot.getSlotIndex();
+
+            /*
+             * Only main storage and hotbar are eligible.
+             * Do not include armor/offhand/special inventory indices.
+             */
+            if (backingIndex < 0
+                    || backingIndex >= 63
+                    || backingIndex >= slotInventory.mainInventory.length)
+            {
                 return -1;
             }
 
-            foundPlayerSlot = true;
+            if (inventory == null)
+            {
+                inventory = slotInventory;
+            }
+            else if (inventory != slotInventory)
+            {
+                return -1;
+            }
         }
 
-        if (!foundPlayerSlot) {
-            return -1;
-        }
-
-        boolean moved = mergePlayerInventoryHotbarFirst(container, stack, safeStart, safeEnd, true);
+        boolean moved = mergePlayerInventoryHotbarFirst(
+                container,
+                stack,
+                startIndex,
+                endIndex,
+                true
+        );
 
         return moved ? 1 : 0;
     }
 
-    private static void addPlayerSlotsByInventoryIndex(List containerSlots, List<Slot> output, int containerStart, int containerEnd, int inventoryStart, int inventoryEnd) {
-        for (int wantedIndex = inventoryStart; wantedIndex < inventoryEnd; ++wantedIndex) {
-            for (int containerIndex = containerStart; containerIndex < containerEnd; ++containerIndex) {
-                Object object = containerSlots.get(containerIndex);
+    private static void addPlayerSlotsByInventoryIndex(
+            List containerSlots,
+            List<Slot> output,
+            InventoryPlayer inventory,
+            int containerStart,
+            int containerEnd,
+            int inventoryStart,
+            int inventoryEnd
+    )
+    {
+        /*
+         * Iterating backing indices in ascending order gives:
+         * left-to-right, then top-to-bottom.
+         */
+        for (int wantedIndex = inventoryStart;
+             wantedIndex < inventoryEnd;
+             ++wantedIndex)
+        {
+            for (int containerIndex = containerStart;
+                 containerIndex < containerEnd;
+                 ++containerIndex)
+            {
+                Slot slot = getSlotFromList(
+                        containerSlots,
+                        containerIndex
+                );
 
-                if (!(object instanceof Slot)) {
-                    continue;
-                }
-
-                Slot slot = (Slot)object;
-                if (slot.inventory instanceof InventoryPlayer && slot.getSlotIndex() == wantedIndex) {
+                if (slot != null
+                        && slot.inventory == inventory
+                        && slot.getSlotIndex() == wantedIndex)
+                {
                     output.add(slot);
                     break;
                 }
@@ -526,28 +714,65 @@ public final class NovaContainerBridge {
         }
     }
 
-    private static boolean mergeIntoOrderedSlots(ItemStack stack, List<Slot> orderedSlots) {
+    private static boolean mergeIntoOrderedSlots(
+            ItemStack stack,
+            List<Slot> orderedSlots
+    )
+    {
+        if (stack == null || stack.stackSize <= 0)
+        {
+            return false;
+        }
+
         boolean changed = false;
 
-        if (stack.isStackable()) {
-            for (Slot slot : orderedSlots) {
-                if (stack.stackSize <= 0) {
+        /*
+         * First combine matching stacks in this destination group.
+         *
+         * canStacksMerge() compares:
+         * - item identity
+         * - subtype/item damage
+         * - NBT data
+         */
+        if (stack.isStackable())
+        {
+            for (Slot slot : orderedSlots)
+            {
+                if (stack.stackSize <= 0)
+                {
                     break;
                 }
 
                 ItemStack existing = slot.getStack();
-                if (!canStacksMerge(stack, existing)) {
+
+                if (existing == null
+                        || existing == stack
+                        || !slot.isItemValid(stack)
+                        || !canStacksMerge(stack, existing))
+                {
                     continue;
                 }
 
-                int maximumSize = Math.min(stack.getMaxStackSize(), slot.getSlotStackLimit());
+                int maximumSize = Math.min(
+                        getAllowedStackSize(slot, stack),
+                        existing.getMaxStackSize()
+                );
 
-                int availableSpace = maximumSize - existing.stackSize;
-                if (availableSpace <= 0) {
+                int availableSpace =
+                        maximumSize - existing.stackSize;
+
+                if (availableSpace <= 0)
+                {
                     continue;
                 }
 
-                int amountToMove = Math.min(availableSpace, stack.stackSize);
+                /*
+                 * Move only what fits. Leave any remainder in the source.
+                 */
+                int amountToMove = Math.min(
+                        availableSpace,
+                        stack.stackSize
+                );
 
                 existing.stackSize += amountToMove;
                 stack.stackSize -= amountToMove;
@@ -557,17 +782,28 @@ public final class NovaContainerBridge {
             }
         }
 
-        for (Slot slot : orderedSlots) {
-            if (stack.stackSize <= 0) {
+        /*
+         * Then place remaining items into empty valid slots.
+         */
+        for (Slot slot : orderedSlots)
+        {
+            if (stack.stackSize <= 0)
+            {
                 break;
             }
 
-            if (slot.getHasStack() || !slot.isItemValid(stack)) {
+            if (slot.getHasStack() || !slot.isItemValid(stack))
+            {
                 continue;
             }
 
-            int amountToMove = Math.min(stack.stackSize, Math.min(stack.getMaxStackSize(), slot.getSlotStackLimit()));
-            if (amountToMove <= 0) {
+            int amountToMove = Math.min(
+                    stack.stackSize,
+                    getAllowedStackSize(slot, stack)
+            );
+
+            if (amountToMove <= 0)
+            {
                 continue;
             }
 
@@ -575,13 +811,20 @@ public final class NovaContainerBridge {
             placed.stackSize = amountToMove;
 
             slot.putStack(placed);
-            slot.onSlotChanged();
-
             stack.stackSize -= amountToMove;
+
+            slot.onSlotChanged();
             changed = true;
         }
 
         return changed;
+    }
+
+    private static int getAllowedStackSize(Slot slot, ItemStack stack) {
+        if (slot == null || stack == null) {
+            return 0;
+        }
+        return Math.max(0, Math.min(stack.getMaxStackSize(), Math.min(slot.getSlotStackLimit(), slot.inventory.getInventoryStackLimit())));
     }
 
 }

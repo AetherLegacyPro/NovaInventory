@@ -37,7 +37,7 @@ public final class GuiContainerInventoryPager {
     private static final int HIDDEN_Y = -10000;
 
     private static final int SCROLLBAR_WIDTH = 162;
-    private static final int SCROLLBAR_HEIGHT = 3;
+    private static final int SCROLLBAR_HEIGHT = 2;
     private static final int SCROLLBAR_CLICK_PADDING = 5;
 
     private static final Map<Slot, int[]> ORIGINAL_SLOT_POSITIONS = Collections.synchronizedMap(new WeakHashMap<Slot, int[]>());
@@ -398,19 +398,23 @@ public final class GuiContainerInventoryPager {
             return true;
         }
 
-        String className = gui.getClass().getName();
-
-        if ("net.minecraft.client.gui.inventory.GuiContainerCreative".equals(className)) {
+        if (gui instanceof GuiContainerCreative) {
             return true;
         }
 
-        if ("com.NovaInv.GuiInventoryOverwrite".equals(className) || "com.NovaInv.GuiContainerCreativeOverwrite".equals(className)) {
+        if (gui instanceof GuiInventoryOverwrite) {
+            return true;
+        }
+
+        String className = gui.getClass().getName();
+        if ("com.NovaInv.GuiContainerCreativeOverwrite".equals(className)) {
             return true;
         }
 
         //If Battlegear/Backhand is installed, use vanilla GuiInventory so the GUI is altered correctly from the other mod
-        if ("net.minecraft.client.gui.inventory.GuiInventory".equals(className)) {
-            return !NovaInventoryQuickHotBarANDBackhandCompatibility.isBackhandFamilyPresent();
+        if (gui instanceof net.minecraft.client.gui.inventory.GuiInventory) {
+            boolean preserveOriginalGui = NovaInventoryQuickHotBarANDBackhandCompatibility.isBackhandFamilyPresent() || Loader.isModLoaded("aether_legacy");
+            return !preserveOriginalGui;
         }
 
         return false;

@@ -60,7 +60,7 @@ public class GuiInventoryOverwrite extends InventoryEffectRenderer {
     private static final int SCROLLBAR_X = 7;
     private static final int SCROLLBAR_Y = 138;
     private static final int SCROLLBAR_WIDTH = 162;
-    private static final int SCROLLBAR_HEIGHT = 3;
+    private static final int SCROLLBAR_HEIGHT = 2;
 
     private static final int SCROLLBAR_CLICK_Y_PADDING = 3;
 
